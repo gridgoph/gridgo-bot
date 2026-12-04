@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>XENO</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,560;9..144,640&family=Outfit:wght@420;520;600&display=swap"
+    rel="stylesheet" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+
+<body>
+  <header>
+    <p class="mark">GRIDGO</p>
+    <h1>XENO</h1>
+    <p id="caption">Resting in the shop</p>
+  </header>
+
+  <div class="corner">
+    <div class="history-wrap">
+      <button id="history" type="button" aria-label="History" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 12a8 8 0 1 0 2.3-5.6" />
+          <path d="M4 4.5V9h4.5" />
+          <path d="M12 8v4.2l2.8 1.8" />
+        </svg>
+      </button>
+      <div id="history-panel" class="history-panel" hidden>
+        <div class="history-tabs" role="tablist" aria-label="History">
+          <button id="history-tab-answers" type="button" role="tab" aria-selected="true" aria-controls="history-list">Answers</button>
+          <button id="history-tab-imitations" type="button" role="tab" aria-selected="false" aria-controls="history-list">Imitations</button>
+        </div>
+        <p id="history-empty">No answers yet. A printing answer is kept here so XENO can say it again.</p>
+        <ul id="history-list"></ul>
+      </div>
+    </div>
+    <button id="download" type="button" aria-label="Download GLB">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 4v10" />
+        <path d="M7.5 10.5 12 15l4.5-4.5" />
+        <path d="M5 19h14" />
+      </svg>
+    </button>
+  </div>
+  <p id="bubble" hidden></p>
+
+  <div class="controls">
+    <details class="menu" id="ask-menu">
+      <summary><span id="ask-label">Ask</span></summary>
+      <div class="voice">
+        <p id="voice-status">Tap the mic and ask a printing question.</p>
+        <div class="voice-actions">
+          <button id="imitate" type="button" aria-pressed="false">Imitate</button>
+          <button id="mic" type="button" aria-pressed="false">Mic</button>
+          <button id="done" type="button" disabled>Done</button>
+        </div>
+      </div>
+    </details>
+    <details class="menu" id="store-menu">
+      <summary>Get app</summary>
+      <div class="store">
+        <img src="/play-store-qr.png" alt="QR code to download GRIDGO on Google Play" />
+        <p>Scan to download on Google Play</p>
+      </div>
+    </details>
+    <details class="menu" id="motion-menu">
+      <summary><span id="motion-label">Idle</span></summary>
+      <div class="dock" role="toolbar" aria-label="Animations">
+        <button type="button" data-mode="idle" aria-pressed="true">Idle</button>
+        <button type="button" data-mode="thinking">Thinking</button>
+        <button type="button" data-mode="talking">Talking</button>
+        <button type="button" data-mode="blinking">Blinking</button>
+        <button type="button" data-mode="waving">Waving</button>
+        <button type="button" data-mode="dancing">Dancing</button>
+        <button type="button" data-mode="budots">Budots</button>
+        <button type="button" data-mode="brazilian">Brazilian Dance</button>
+      </div>
+    </details>
+  </div>
+  <p class="hint">Drag to orbit · scroll to zoom</p>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+
+</html>
