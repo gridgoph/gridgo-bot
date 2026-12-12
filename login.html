@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>GRIDGO · Sign in</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet" />
+  <link rel="stylesheet" href="/src/login.css" />
+</head>
+
+<body>
+  <main class="desk-sign-in">
+    <div class="auth-shell">
+      <div class="auth-brand">
+        <span class="gridgo-mark" aria-hidden="true">
+          <span class="dot white"></span>
+          <span class="dot white"></span>
+          <span class="dot gold"></span>
+          <span class="dot white"></span>
+          <span class="dot white"></span>
+          <span class="dot muted"></span>
+          <span class="dot white"></span>
+          <span class="dot white"></span>
+          <span class="dot slate"></span>
+        </span>
+        <div>
+          <p class="brand-title">GRIDGO</p>
+          <p class="brand-sub">XENO bot access</p>
+        </div>
+      </div>
+
+      <p class="subtitle">Sign in with the authorized GRIDGO account.</p>
+
+      <div id="auth-loading" class="auth-card auth-status" role="status">
+        Opening sign-in…
+      </div>
+
+      <p id="denied-banner" class="auth-banner" hidden>
+        Access is restricted to the authorized GRIDGO account.
+      </p>
+
+      <div id="clerk-sign-in" class="clerk-mount" hidden></div>
+
+      <section id="access-denied" class="auth-card auth-denied" hidden aria-live="polite">
+        <h2>Access restricted</h2>
+        <p>
+          Signed in as <strong id="denied-email"></strong>, which is not authorized for XENO.
+        </p>
+        <p class="denied-note">Only <code>gridgo26@gmail.com</code> can access this bot.</p>
+        <button id="denied-sign-out" type="button" class="auth-btn">
+          Sign out
+        </button>
+      </section>
+
+      <section id="auth-error" class="auth-card auth-denied" hidden aria-live="polite">
+        <h2>Sign-in unavailable</h2>
+        <p id="auth-error-message">Clerk authentication could not start.</p>
+      </section>
+    </div>
+  </main>
+
+  <script type="module" src="/src/login.js"></script>
+</body>
+
+</html>

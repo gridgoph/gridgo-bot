@@ -1,9 +1,75 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { Clerk } from '@clerk/clerk-js';
 import { MODES, bakeClips, createStudio, exportGlb, talkLine } from './robot.js';
 import { setupVoice } from './voice.js';
 import { loadHistory, loadImitations, rememberAnswer, rememberImitation, recallAnswer } from './history.js';
+
+const PUBLISHABLE_KEY = String(import.meta.env.VITE_CLERK_PUBLISHABLE_KEY || '').trim();
+
+async function requireBotAuth() {
+  if (!PUBLISHABLE_KEY) {
+    window.location.replace('/login');
+    return null;
+  }
+  const clerk = new Clerk(PUBLISHABLE_KEY);
+  try {
+    await clerk.load({ afterSignOutUrl: '/login' });
+  } catch {
+    window.location.replace('/login');
+    return null;
+  }
+  if (!clerk.user || !clerk.session) {
+    window.location.replace('/login');
+    return null;
+  }
+  const token = await clerk.session.getToken();
+  if (!token) {
+    window.location.replace('/login');
+    return null;
+  }
+  const response = await fetch('/api/auth/me', {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: 'no-store',
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || payload?.ok !== true) {
+    window.location.replace(response.status === 403 ? '/login?denied=1' : '/login');
+    return null;
+  }
+  return { clerk, email: payload.email || '' };
+}
+
+function startApp({ clerk, email }) {
+  document.body.classList.remove('auth-pending');
+
+  const authPill = document.getElementById('auth-pill');
+  const authEmail = document.getElementById('auth-email');
+  const signOutButton = document.getElementById('sign-out');
+  if (authPill && authEmail) {
+    authEmail.textContent = email;
+    authPill.hidden = false;
+  }
+  if (signOutButton) {
+    signOutButton.addEventListener('click', async () => {
+      signOutButton.disabled = true;
+      document.body.classList.add('auth-pending');
+      try {
+        await clerk.signOut({ redirectUrl: '/login' });
+      } finally {
+        window.location.replace('/login');
+      }
+    });
+  }
+  clerk.addListener(({ user, session }) => {
+    if (!user || !session) {
+      document.body.classList.add('auth-pending');
+      window.location.replace('/login');
+    }
+  });
+
+  const getToken = () => clerk.session?.getToken() ?? Promise.resolve(null);
 
 const caption = document.getElementById('caption');
 const bubble = document.getElementById('bubble');
@@ -42,12 +108,25 @@ const buttons = [...document.querySelectorAll('.dock button')];
 const motionLabel = document.getElementById('motion-label');
 const askLabel = document.getElementById('ask-label');
 const menus = [...document.querySelectorAll('.menu')];
+const subMenus = [...document.querySelectorAll('.sub-menu')];
 
 for (const menu of menus) {
   menu.addEventListener('toggle', () => {
-    if (!menu.open) return;
+    if (!menu.open) {
+      for (const sub of subMenus) sub.open = false;
+      return;
+    }
     for (const other of menus) {
       if (other !== menu) other.open = false;
+    }
+  });
+}
+
+for (const sub of subMenus) {
+  sub.addEventListener('toggle', () => {
+    if (!sub.open) return;
+    for (const other of subMenus) {
+      if (other !== sub) other.open = false;
     }
   });
 }
@@ -255,7 +334,9 @@ for (const button of buttons) {
   button.addEventListener('click', () => {
     play(button.dataset.mode);
     const motionMenu = document.getElementById('motion-menu');
+    const moreMenu = document.getElementById('more-menu');
     if (motionMenu) motionMenu.open = false;
+    if (moreMenu) moreMenu.open = false;
   });
 }
 if (motionLabel) motionLabel.textContent = modeById(active).label;
@@ -328,11 +409,16 @@ download.addEventListener('click', async () => {
     link.download = 'gridgo-bot.glb';
     link.click();
     URL.revokeObjectURL(url);
-    fetch('/__save-glb', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/octet-stream' },
-      body: buffer,
-    }).catch(() => {});
+    if (import.meta.env.DEV) {
+      const token = await getToken();
+      const saveHeaders = { 'Content-Type': 'application/octet-stream' };
+      if (token) saveHeaders.Authorization = `Bearer ${token}`;
+      fetch('/__save-glb', {
+        method: 'POST',
+        headers: saveHeaders,
+        body: buffer,
+      }).catch(() => {});
+    }
     download.setAttribute('aria-label', 'Download GLB');
   } catch (error) {
     console.error(error);
@@ -345,9 +431,12 @@ download.addEventListener('click', async () => {
 
 async function saveProjectGlb() {
   const buffer = await exportGlb(model, clips);
+  const token = await getToken();
+  const headers = { 'Content-Type': 'application/octet-stream' };
+  if (token) headers.Authorization = `Bearer ${token}`;
   const saved = await fetch('/__save-glb', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/octet-stream' },
+    headers,
     body: buffer,
   });
   return saved.ok;
@@ -356,6 +445,7 @@ async function saveProjectGlb() {
 voice = setupVoice({
   play,
   recall: recallAnswer,
+  getToken,
   onAnswer(question, answer) {
     rememberAnswer(question, answer);
     if (!historyPanel.hidden && historyTab === 'answers') renderHistory();
@@ -378,8 +468,13 @@ voice = setupVoice({
     else if (text === 'Working that out') askLabel.textContent = 'Working';
     else if (text === 'Answering') askLabel.textContent = 'Answering';
     else if (text === 'Imitating') askLabel.textContent = 'Imitate';
-    else askLabel.textContent = 'Ask';
+    else askLabel.textContent = voice?.isAutoMode?.() ? 'Auto' : 'Ask';
   },
 });
 
 window.__gridgo = { scene, model, mixer, actions, clips, play, saveProjectGlb, camera, controls };
+}
+
+requireBotAuth().then((auth) => {
+  if (auth) startApp(auth);
+});

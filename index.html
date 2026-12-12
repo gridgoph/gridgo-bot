@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="/src/style.css" />
 </head>
 
-<body>
+<body class="auth-pending">
   <header>
     <p class="mark">GRIDGO</p>
     <h1>XENO</h1>
@@ -21,6 +21,10 @@
   </header>
 
   <div class="corner">
+    <div id="auth-pill" class="auth-pill" hidden>
+      <span id="auth-email" class="auth-email"></span>
+      <button id="sign-out" type="button">Sign out</button>
+    </div>
     <div class="history-wrap">
       <button id="history" type="button" aria-label="History" aria-expanded="false">
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -49,37 +53,77 @@
   <p id="bubble" hidden></p>
 
   <div class="controls">
-    <details class="menu" id="ask-menu">
-      <summary><span id="ask-label">Ask</span></summary>
-      <div class="voice">
-        <p id="voice-status">Tap the mic and ask a printing question.</p>
-        <div class="voice-actions">
-          <button id="imitate" type="button" aria-pressed="false">Imitate</button>
-          <button id="mic" type="button" aria-pressed="false">Mic</button>
-          <button id="done" type="button" disabled>Done</button>
+    <div id="voice-pill" class="voice-pill" hidden>
+      <p id="voice-status">Tap the mic and ask a printing question.</p>
+      <div class="voice-actions">
+        <button id="done" type="button" disabled hidden>Done</button>
+        <button id="cancel-listen" type="button" hidden>Cancel</button>
+      </div>
+    </div>
+
+    <div class="controls-bar">
+      <div class="mode-toggle" role="group" aria-label="Listening mode">
+        <button id="mode-manual" type="button" aria-pressed="true">Manual</button>
+        <button id="mode-auto" type="button" aria-pressed="false">Auto</button>
+      </div>
+
+      <button id="mic" class="ask-circle" type="button" aria-pressed="false" aria-label="Ask">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="9" y="3" width="6" height="11" rx="3" />
+          <path d="M5 11a7 7 0 0 0 14 0" />
+          <path d="M12 18v3" />
+          <path d="M8.5 21h7" />
+        </svg>
+        <span id="ask-label">Ask</span>
+      </button>
+
+      <details class="menu" id="more-menu">
+        <summary aria-label="More options">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 15l6-6 6 6" />
+          </svg>
+        </summary>
+        <div class="more-panel">
+          <details class="sub-menu" id="imitate-menu">
+            <summary>
+              <span>Imitation</span>
+              <span id="imitate-badge" class="sub-badge">Off</span>
+            </summary>
+            <div class="sub-body imitate-body">
+              <p>Repeat what you say in English, Tagalog, Cebuano, or Bisaya.</p>
+              <button id="imitate" type="button" aria-pressed="false">Turn on Imitation</button>
+            </div>
+          </details>
+
+          <details class="sub-menu" id="store-menu">
+            <summary>
+              <span>Get app</span>
+            </summary>
+            <div class="sub-body store">
+              <img src="/play-store-qr.png" alt="QR code to download GRIDGO on Google Play" />
+              <p>Scan to download on Google Play</p>
+            </div>
+          </details>
+
+          <details class="sub-menu" id="motion-menu">
+            <summary>
+              <span>Emotes</span>
+              <span id="motion-label" class="sub-badge">Idle</span>
+            </summary>
+            <div class="sub-body dock" role="toolbar" aria-label="Animations">
+              <button type="button" data-mode="idle" aria-pressed="true">Idle</button>
+              <button type="button" data-mode="thinking">Thinking</button>
+              <button type="button" data-mode="talking">Talking</button>
+              <button type="button" data-mode="blinking">Blinking</button>
+              <button type="button" data-mode="waving">Waving</button>
+              <button type="button" data-mode="dancing">Dancing</button>
+              <button type="button" data-mode="budots">Budots</button>
+              <button type="button" data-mode="brazilian">Brazilian Dance</button>
+            </div>
+          </details>
         </div>
-      </div>
-    </details>
-    <details class="menu" id="store-menu">
-      <summary>Get app</summary>
-      <div class="store">
-        <img src="/play-store-qr.png" alt="QR code to download GRIDGO on Google Play" />
-        <p>Scan to download on Google Play</p>
-      </div>
-    </details>
-    <details class="menu" id="motion-menu">
-      <summary><span id="motion-label">Idle</span></summary>
-      <div class="dock" role="toolbar" aria-label="Animations">
-        <button type="button" data-mode="idle" aria-pressed="true">Idle</button>
-        <button type="button" data-mode="thinking">Thinking</button>
-        <button type="button" data-mode="talking">Talking</button>
-        <button type="button" data-mode="blinking">Blinking</button>
-        <button type="button" data-mode="waving">Waving</button>
-        <button type="button" data-mode="dancing">Dancing</button>
-        <button type="button" data-mode="budots">Budots</button>
-        <button type="button" data-mode="brazilian">Brazilian Dance</button>
-      </div>
-    </details>
+      </details>
+    </div>
   </div>
   <p class="hint">Drag to orbit · scroll to zoom</p>
 

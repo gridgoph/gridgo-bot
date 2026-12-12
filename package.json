@@ -9,7 +9,12 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@clerk/backend": "^3.38.0",
+    "@clerk/clerk-js": "^6.50.2",
+    "@clerk/ui": "^1.47.3",
     "msedge-tts": "^2.1.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "three": "^0.170.0"
   },
   "devDependencies": {
