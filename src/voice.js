@@ -163,6 +163,59 @@ function playKidRobot(ctx, buffer) {
   return done;
 }
 
+function playHighPitchMic(ctx, buffer, trimTailSeconds = 0) {
+  const rate = 1.22;
+  const startAt = ctx.currentTime + 0.03;
+  const playable = Math.max(0.1, buffer.duration - trimTailSeconds);
+  const source = ctx.createBufferSource();
+  source.buffer = buffer;
+  source.playbackRate.value = rate;
+
+  const highpass = ctx.createBiquadFilter();
+  highpass.type = 'highpass';
+  highpass.frequency.value = 90;
+
+  const bright = ctx.createBiquadFilter();
+  bright.type = 'highshelf';
+  bright.frequency.value = 2200;
+  bright.gain.value = 2.5;
+
+  const comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = -18;
+  comp.ratio.value = 3.5;
+
+  source.connect(highpass);
+  highpass.connect(bright);
+  bright.connect(comp);
+  comp.connect(ctx.destination);
+
+  let settled = false;
+  let resolveDone;
+  let rejectDone;
+  const done = new Promise((resolve, reject) => {
+    resolveDone = resolve;
+    rejectDone = reject;
+  });
+  source.onended = () => {
+    if (settled) return;
+    settled = true;
+    resolveDone();
+  };
+  done.abort = (reason) => {
+    if (settled) return;
+    settled = true;
+    try {
+      source.stop();
+    } catch {
+      /* already stopped */
+    }
+    rejectDone(reason || 'stopped');
+  };
+
+  source.start(startAt, 0, playable);
+  return done;
+}
+
 function joinSpoken(words, count) {
   let text = '';
   for (let i = 0; i < count; i += 1) {
@@ -181,25 +234,26 @@ function estimatedWords(line, duration) {
 }
 
 const HEY_XENO_RE = /\bhey[,\s]+(?:xeno|zeno|xino|seno|ceno|xeeno|zeeno|sino)\b/i;
-const START_XENO_RE = /\bstart[,\s]+(?:xeno|zeno|xino|seno|ceno|xeeno|zeeno|sino)\b/i;
+const INITIATE_RE = /\binitiate\b/i;
 const CANCEL_XENO_RE = /\bcancel[,\s]+(?:xeno|zeno|xino|seno|ceno|xeeno|zeeno|sino)\b/i;
 
 function normalizeTriggerOption(options, primary) {
-  if (HEY_XENO_RE.test(primary) || START_XENO_RE.test(primary) || CANCEL_XENO_RE.test(primary)) {
+  if (HEY_XENO_RE.test(primary) || INITIATE_RE.test(primary) || CANCEL_XENO_RE.test(primary)) {
     return primary;
   }
   for (const opt of options) {
-    if (HEY_XENO_RE.test(opt) || START_XENO_RE.test(opt) || CANCEL_XENO_RE.test(opt)) {
+    if (HEY_XENO_RE.test(opt) || INITIATE_RE.test(opt) || CANCEL_XENO_RE.test(opt)) {
       return opt;
     }
   }
   return primary;
 }
 
-export function setupVoice({ play, setSpeech, setSpeaking, setCaption, onAnswer, onImitation, recall, getToken }) {
+export function setupVoice({ play, setSpeech, setSpeaking, setCaption, onAnswer, onImitation, onActivityChange, recall, getToken }) {
   const mic = document.getElementById('mic');
   const done = document.getElementById('done');
   const cancelListen = document.getElementById('cancel-listen');
+  const imitateMicButton = document.getElementById('imitate-mic');
   const imitateButton = document.getElementById('imitate');
   const imitateBadge = document.getElementById('imitate-badge');
   const modeManualBtn = document.getElementById('mode-manual');
@@ -207,6 +261,7 @@ export function setupVoice({ play, setSpeech, setSpeaking, setCaption, onAnswer,
   const voicePill = document.getElementById('voice-pill');
   const status = document.getElementById('voice-status');
   const askLabel = document.getElementById('ask-label');
+  const micRecordSupported = Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
 
   let recognition = null;
   let listening = false;
@@ -216,8 +271,17 @@ export function setupVoice({ play, setSpeech, setSpeaking, setCaption, onAnswer,
   let heardParts = [];
   let interimOptions = [];
   let busy = false;
-  let imitate = false;
+  let imitateMode = 'off'; // 'off' | 'mic' | 'bot'
   let voicing = false;
+  let promoSpeaking = false;
+  let lastVisitorActive = false;
+  const promoAudioCache = new Map();
+
+  let mediaRecorder = null;
+  let mediaStream = null;
+  let mediaChunks = [];
+  let mediaDiscard = false;
+  let mediaSubmitTrimTail = 0;
 
   let autoMode = false;
   let autoPhase = 'standby'; // 'standby' | 'capturing'
@@ -248,32 +312,41 @@ export function setupVoice({ play, setSpeech, setSpeaking, setCaption, onAnswer,
     return false;
   }
 
+  const isMicImitate = () => imitateMode === 'mic';
+  const isBotImitate = () => imitateMode === 'bot';
+  const isAnyImitate = () => imitateMode !== 'off';
+
   function promptText() {
     if (autoMode) {
-      return imitate
-        ? 'Auto Imitate · Say "Hey Xeno", speak, then say "Start Xeno".'
-        : 'Auto · Say "Hey Xeno" to ask, then "Start Xeno" to send.';
+      if (isMicImitate()) return 'Auto Mic Imitate · Say "Hey Xeno", speak, then say "Initiate".';
+      if (isBotImitate()) return 'Auto Bot Imitate · Say "Hey Xeno", speak, then say "Initiate".';
+      return 'Auto · Say "Hey Xeno" to ask, then "Initiate" to send.';
     }
-    return imitate
-      ? 'Tap Ask, speak, then tap Done. I will say it back in English, Tagalog, Cebuano, or Bisaya.'
-      : 'Tap Ask and ask a printing question.';
+    if (isMicImitate()) return 'Tap Ask, speak, then tap Done. I will repeat your voice higher-pitched.';
+    if (isBotImitate()) return 'Tap Ask, speak, then tap Done. I will say it back in English, Tagalog, Cebuano, or Bisaya.';
+    return 'Tap Ask and ask a printing question.';
   }
 
   function syncControls() {
     if (modeManualBtn) modeManualBtn.setAttribute('aria-pressed', autoMode ? 'false' : 'true');
     if (modeAutoBtn) modeAutoBtn.setAttribute('aria-pressed', autoMode ? 'true' : 'false');
 
+    if (imitateMicButton) {
+      imitateMicButton.disabled = !micRecordSupported;
+      imitateMicButton.setAttribute('aria-pressed', isMicImitate() ? 'true' : 'false');
+    }
     if (imitateButton) {
-      imitateButton.setAttribute('aria-pressed', imitate ? 'true' : 'false');
-      imitateButton.textContent = imitate ? 'Turn off Imitation' : 'Turn on Imitation';
+      imitateButton.disabled = !SpeechRecognition;
+      imitateButton.setAttribute('aria-pressed', isBotImitate() ? 'true' : 'false');
     }
     if (imitateBadge) {
-      imitateBadge.textContent = imitate ? 'On' : 'Off';
-      imitateBadge.dataset.active = imitate ? 'true' : 'false';
+      imitateBadge.textContent = isMicImitate() ? 'Mic' : isBotImitate() ? 'Bot' : 'Off';
+      imitateBadge.dataset.active = isAnyImitate() ? 'true' : 'false';
     }
 
     if (mic) {
-      mic.disabled = !SpeechRecognition || busy || autoMode;
+      const canUseManual = isMicImitate() ? micRecordSupported : Boolean(SpeechRecognition);
+      mic.disabled = !canUseManual || busy || autoMode;
       mic.setAttribute('aria-pressed', listening ? 'true' : 'false');
       mic.dataset.auto = autoMode ? 'true' : 'false';
       mic.setAttribute(
@@ -287,7 +360,7 @@ export function setupVoice({ play, setSpeech, setSpeaking, setCaption, onAnswer,
     if (askLabel && !busy && !voicing) {
       if (listening) askLabel.textContent = 'Listening';
       else if (autoMode) askLabel.textContent = 'Auto';
-      else askLabel.textContent = imitate ? 'Imitate' : 'Ask';
+      else askLabel.textContent = isAnyImitate() ? 'Imitate' : 'Ask';
     }
 
     if (done) {
@@ -303,8 +376,14 @@ export function setupVoice({ play, setSpeech, setSpeaking, setCaption, onAnswer,
     }
 
     if (voicePill) {
-      const showPill = autoMode || listening || busy || voicing || hasNotice;
+      const showPill = autoMode || listening || busy || (voicing && !promoSpeaking) || hasNotice;
       voicePill.hidden = !showPill;
+    }
+
+    const visitorActive = listening || busy || (voicing && !promoSpeaking);
+    if (visitorActive !== lastVisitorActive) {
+      lastVisitorActive = visitorActive;
+      if (typeof onActivityChange === 'function') onActivityChange(visitorActive);
     }
   }
 
@@ -351,14 +430,159 @@ export function setupVoice({ play, setSpeech, setSpeaking, setCaption, onAnswer,
     }
   }
 
+  function stopMicRecording({ discard = false, trimTailSeconds = 0 } = {}) {
+    mediaDiscard = discard;
+    mediaSubmitTrimTail = trimTailSeconds;
+    if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+      try {
+        mediaRecorder.stop();
+        return;
+      } catch {
+        /* ignore */
+      }
+    }
+    if (mediaStream) {
+      mediaStream.getTracks().forEach((track) => track.stop());
+      mediaStream = null;
+    }
+  }
+
+  async function startMicRecording() {
+    if (!micRecordSupported) {
+      throw new Error('unsupported');
+    }
+    stopMicRecording({ discard: true });
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+    });
+    mediaStream = stream;
+    const mimeTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+    const mimeType = mimeTypes.find((type) => MediaRecorder.isTypeSupported?.(type)) || '';
+    const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+    mediaRecorder = recorder;
+    mediaChunks = [];
+    mediaDiscard = false;
+    mediaSubmitTrimTail = 0;
+
+    recorder.ondataavailable = (event) => {
+      if (event.data && event.data.size > 0) mediaChunks.push(event.data);
+    };
+
+    recorder.onstop = () => {
+      const activeStream = mediaStream;
+      mediaStream = null;
+      if (activeStream) activeStream.getTracks().forEach((track) => track.stop());
+      const chunks = mediaChunks;
+      mediaChunks = [];
+      const shouldDiscard = mediaDiscard;
+      mediaDiscard = false;
+      const trimTail = mediaSubmitTrimTail;
+      mediaSubmitTrimTail = 0;
+      const type = recorder.mimeType || 'audio/webm';
+      if (mediaRecorder === recorder) mediaRecorder = null;
+      if (shouldDiscard) return;
+      handleRecordedBlob(new Blob(chunks, { type }), trimTail);
+    };
+
+    recorder.start(200);
+  }
+
+  async function handleRecordedBlob(blob, trimTailSeconds = 0) {
+    if (!blob || blob.size < 400) {
+      setStatus(
+        autoMode
+          ? 'I didn\'t catch that. Say "Hey Xeno" to try again.'
+          : "I didn't catch that. Tap Ask and try again.",
+        { notice: true },
+      );
+      setCaption('Resting in the shop');
+      play('idle');
+      if (autoMode) resumeAutoIfNeeded();
+      return;
+    }
+    try {
+      const ctx = audioContext();
+      if (ctx.state === 'suspended') {
+        await ctx.resume().catch(() => {});
+      }
+      const arrayBuffer = await blob.arrayBuffer();
+      const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
+      if (audioBuffer.duration - trimTailSeconds < 0.18) {
+        setStatus(
+          autoMode
+            ? 'I didn\'t catch that. Say "Hey Xeno" to try again.'
+            : "I didn't catch that. Tap Ask and try again.",
+          { notice: true },
+        );
+        setCaption('Resting in the shop');
+        play('idle');
+        if (autoMode) resumeAutoIfNeeded();
+        return;
+      }
+      await playRecordedImitation(ctx, audioBuffer, trimTailSeconds);
+    } catch {
+      setStatus('Could not play back the mic recording.', { notice: true });
+      setCaption('Resting in the shop');
+      play('idle');
+      if (autoMode) resumeAutoIfNeeded();
+    }
+  }
+
+  async function playRecordedImitation(ctx, buffer, trimTailSeconds = 0) {
+    stopVoice();
+    if (autoMode) stopRecognitionNow();
+    setSpeaking(false);
+    const generation = speakGeneration;
+    voicing = true;
+    promoSpeaking = false;
+    syncControls();
+    let completed = false;
+    try {
+      const playback = playHighPitchMic(ctx, buffer, trimTailSeconds);
+      robotSpeech = playback;
+      setSpeaking(true);
+      setSpeech('Repeating your voice…');
+      play('talking');
+      setCaption('Imitating');
+      await playback;
+      if (generation !== speakGeneration || robotSpeech !== playback) return false;
+      robotSpeech = null;
+      setSpeaking(false);
+      setCaption('Resting in the shop');
+      setStatus(promptText(), { notice: false });
+      play('idle');
+      completed = true;
+    } catch {
+      if (generation !== speakGeneration) return false;
+      robotSpeech = null;
+      setSpeaking(false);
+      setCaption('Resting in the shop');
+      setStatus('Could not play back the mic recording.', { notice: true });
+      play('idle');
+    } finally {
+      if (generation === speakGeneration) {
+        voicing = false;
+        syncControls();
+        if (autoMode && !busy) {
+          resumeAutoIfNeeded();
+        }
+      }
+    }
+    return completed;
+  }
+
   function startAutoSession() {
     clearRestartTimer();
-    if (!SpeechRecognition || !autoMode || busy || voicing) return;
+    if (!SpeechRecognition || !autoMode || busy || (voicing && !promoSpeaking)) return;
     if (recognitionRunning) return;
 
     resetSessionBuffers();
     intentionalStop = false;
-    recognition.lang = imitate ? 'fil-PH' : 'en-US';
+    recognition.lang = isBotImitate() ? 'fil-PH' : 'en-US';
     recognition.continuous = true;
     recognition.maxAlternatives = 3;
 
@@ -372,7 +596,7 @@ export function setupVoice({ play, setSpeech, setSpeaking, setCaption, onAnswer,
 
   function scheduleAutoStart(delayMs = 200) {
     clearRestartTimer();
-    if (!autoMode || busy || voicing) return;
+    if (!autoMode || busy || (voicing && !promoSpeaking)) return;
     autoRestartTimer = window.setTimeout(() => {
       autoRestartTimer = null;
       startAutoSession();
@@ -380,7 +604,7 @@ export function setupVoice({ play, setSpeech, setSpeaking, setCaption, onAnswer,
   }
 
   function resumeAutoIfNeeded() {
-    if (!autoMode || busy || voicing) {
+    if (!autoMode || busy || (voicing && !promoSpeaking)) {
       syncControls();
       return;
     }
@@ -392,6 +616,7 @@ export function setupVoice({ play, setSpeech, setSpeaking, setCaption, onAnswer,
   }
 
   function cancelAutoCapture() {
+    stopMicRecording({ discard: true });
     autoPhase = 'standby';
     priorCaptured = '';
     setListening(false);
@@ -424,7 +649,7 @@ export function setupVoice({ play, setSpeech, setSpeaking, setCaption, onAnswer,
   }
 
   function heardLine() {
-    if (!imitate) return `${finalText}${interim}`.trim();
+    if (!isBotImitate()) return `${finalText}${interim}`.trim();
     const chunks = heardParts.map((options) => preferPhilippine(options));
     if (interimOptions.length) chunks.push(preferPhilippine(interimOptions));
     return chunks.join(' ').replace(/\s+/g, ' ').trim();
@@ -444,12 +669,12 @@ export function setupVoice({ play, setSpeech, setSpeaking, setCaption, onAnswer,
 
   recognition.onresult = (event) => {
     if (autoMode) {
-      if (busy || voicing) return;
+      if (busy || (voicing && !promoSpeaking)) return;
       const interimList = [];
       for (let i = sessionFinalCount; i < event.results.length; i += 1) {
         const result = event.results[i];
         const options = optionsOf(result);
-        const primary = imitate ? preferPhilippine(options) : (options[0] || '');
+        const primary = isBotImitate() ? preferPhilippine(options) : (options[0] || '');
         const chosen = normalizeTriggerOption(options, primary);
         if (result.isFinal) {
           sessionFinal = `${sessionFinal} ${chosen}`.replace(/\s+/g, ' ').trim();
@@ -472,6 +697,8 @@ export function setupVoice({ play, setSpeech, setSpeaking, setCaption, onAnswer,
         priorCaptured = '';
         hasNotice = false;
         stopVoice();
+        voicing = false;
+        promoSpeaking = false;
         stopThinkingSound();
         setSpeaking(false);
         setSpeech('');
@@ -479,6 +706,11 @@ export function setupVoice({ play, setSpeech, setSpeaking, setCaption, onAnswer,
         setListening(true);
         play('thinking');
         setCaption('Listening');
+        if (isMicImitate()) {
+          startMicRecording().catch(() => {
+            setStatus('The mic is blocked. Allow it in the browser and try again.', { notice: true });
+          });
+        }
       }
 
       if (autoPhase === 'capturing') {
@@ -490,18 +722,22 @@ export function setupVoice({ play, setSpeech, setSpeaking, setCaption, onAnswer,
           return;
         }
 
-        const startMatch = captured.match(START_XENO_RE);
-        if (startMatch) {
-          const question = captured.slice(0, startMatch.index).trim();
+        const initiateMatch = captured.match(INITIATE_RE);
+        if (initiateMatch) {
+          const question = captured.slice(0, initiateMatch.index).trim();
           autoPhase = 'standby';
           priorCaptured = '';
           setListening(false);
           stopRecognitionNow();
-          submit(question);
+          if (isMicImitate()) {
+            stopMicRecording({ discard: false, trimTailSeconds: 0.65 });
+          } else {
+            submit(question);
+          }
           return;
         }
 
-        setStatus(captured || 'Listening… say "Start Xeno" when done.', { notice: false });
+        setStatus(captured || 'Listening… say "Initiate" when done.', { notice: false });
       }
       return;
     }
@@ -554,7 +790,7 @@ export function setupVoice({ play, setSpeech, setSpeaking, setCaption, onAnswer,
     recognitionRunning = false;
 
     if (autoMode) {
-      if (intentionalStop || busy || voicing) return;
+      if (intentionalStop || busy || (voicing && !promoSpeaking)) return;
       if (autoPhase === 'capturing') {
         const raw = `${sessionFinal} ${sessionInterim}`.replace(/\s+/g, ' ').trim();
         const sessionText = currentAutoSessionText(raw);
@@ -594,6 +830,7 @@ export function setupVoice({ play, setSpeech, setSpeaking, setCaption, onAnswer,
 
     if (autoMode) {
       if (listening) {
+        stopMicRecording({ discard: true });
         setListening(false);
       }
       stopVoice();
@@ -606,6 +843,7 @@ export function setupVoice({ play, setSpeech, setSpeaking, setCaption, onAnswer,
       stopRecognitionNow();
       scheduleAutoStart(150);
     } else {
+      stopMicRecording({ discard: true });
       stopRecognitionNow();
       setListening(false);
       stopThinkingSound();
@@ -627,6 +865,30 @@ export function setupVoice({ play, setSpeech, setSpeaking, setCaption, onAnswer,
   mic.addEventListener('click', () => {
     if (busy || autoMode) return;
     document.getElementById('more-menu')?.removeAttribute('open');
+    if (isMicImitate()) {
+      if (listening) {
+        setListening(false);
+        stopMicRecording({ discard: false });
+        return;
+      }
+      stopVoice();
+      stopThinkingSound();
+      setSpeaking(false);
+      audioContext();
+      hasNotice = false;
+      setSpeech('');
+      setListening(true);
+      setStatus('Recording your voice… tap Done when finished.', { notice: false });
+      play('thinking');
+      setCaption('Listening');
+      startMicRecording().catch(() => {
+        setListening(false);
+        play('idle');
+        setCaption('Resting in the shop');
+        setStatus('The mic is blocked. Allow it in the browser and try again.', { notice: true });
+      });
+      return;
+    }
     if (listening) {
       const heard = heardLine();
       if (heard) {
@@ -656,9 +918,9 @@ export function setupVoice({ play, setSpeech, setSpeaking, setCaption, onAnswer,
     intentionalStop = false;
     hasNotice = false;
     setSpeech('');
-    recognition.lang = imitate ? 'fil-PH' : 'en-US';
-    recognition.continuous = !imitate;
-    recognition.maxAlternatives = imitate ? 3 : 1;
+    recognition.lang = isBotImitate() ? 'fil-PH' : 'en-US';
+    recognition.continuous = !isBotImitate();
+    recognition.maxAlternatives = isBotImitate() ? 3 : 1;
     try {
       recognition.start();
       recognitionRunning = true;
@@ -675,6 +937,11 @@ export function setupVoice({ play, setSpeech, setSpeaking, setCaption, onAnswer,
   done.addEventListener('click', () => {
     if (!listening || busy || autoMode) return;
     audioContext();
+    if (isMicImitate()) {
+      setListening(false);
+      stopMicRecording({ discard: false });
+      return;
+    }
     finishOnStop = true;
     intentionalStop = true;
     recognition.stop();
@@ -688,6 +955,15 @@ export function setupVoice({ play, setSpeech, setSpeaking, setCaption, onAnswer,
         return;
       }
       if (listening) {
+        if (isMicImitate()) {
+          setListening(false);
+          stopMicRecording({ discard: true });
+          setSpeaking(false);
+          play('idle');
+          setCaption('Resting in the shop');
+          setStatus(promptText(), { notice: false });
+          return;
+        }
         finishOnStop = false;
         intentionalStop = true;
         recognition.stop();
@@ -701,19 +977,24 @@ export function setupVoice({ play, setSpeech, setSpeaking, setCaption, onAnswer,
     });
   }
 
-  imitateButton.addEventListener('click', () => {
+  function setImitateMode(nextMode) {
     if (busy || listening) return;
-    imitate = !imitate;
+    imitateMode = imitateMode === nextMode ? 'off' : nextMode;
     syncControls();
     if (!listening && !voicing) setStatus(promptText(), { notice: false });
     if (autoMode && autoPhase === 'standby') {
       stopRecognitionNow();
       scheduleAutoStart(200);
     }
-  });
+  }
+
+  if (imitateMicButton) {
+    imitateMicButton.addEventListener('click', () => setImitateMode('mic'));
+  }
+  imitateButton.addEventListener('click', () => setImitateMode('bot'));
 
   async function submit(text) {
-    if (imitate) {
+    if (isBotImitate()) {
       if (!text) {
         setStatus(
           autoMode
@@ -792,17 +1073,18 @@ export function setupVoice({ play, setSpeech, setSpeaking, setCaption, onAnswer,
   }
 
   async function speak(answer, options = {}) {
+    const isPromo = Boolean(options.promo);
     const captionText = options.caption || 'Answering';
     const pace = options.pace === 'slow' ? 'slow' : '';
     stopVoice();
-    if (autoMode) stopRecognitionNow();
+    if (autoMode && !isPromo) stopRecognitionNow();
     setSpeaking(false);
     const generation = speakGeneration;
     const line = answer.replace(/\s+/g, ' ').trim();
     if (!line) {
       setSpeaking(false);
       setStatus(
-        imitate
+        isBotImitate()
           ? "I didn't catch that. Try again."
           : 'I only answer questions about printing.',
         { notice: true },
@@ -814,41 +1096,95 @@ export function setupVoice({ play, setSpeech, setSpeaking, setCaption, onAnswer,
       return;
     }
     voicing = true;
+    promoSpeaking = isPromo;
     syncControls();
-    play('thinking');
-    setCaption('Working that out');
-    startThinkingSound();
+    if (!isPromo) {
+      play('thinking');
+      setCaption('Working that out');
+      startThinkingSound();
+    }
     let stopFollow = () => {};
+    let completed = false;
     try {
-      const response = await fetch('/api/speak', {
-        method: 'POST',
-        headers: await authHeaders(),
-        body: JSON.stringify({ text: line, pace }),
-      });
-      if (handleAuthRedirect(response.status)) return;
-      if (generation !== speakGeneration) {
-        stopThinkingSound();
-        return;
+      let buffer;
+      let cues;
+      const cacheKey = isPromo ? `${line}|${pace}` : '';
+      const cached = cacheKey ? promoAudioCache.get(cacheKey) : null;
+      if (cached) {
+        buffer = cached.buffer;
+        cues = cached.cues;
+      } else {
+        const response = await fetch('/api/speak', {
+          method: 'POST',
+          headers: await authHeaders(),
+          body: JSON.stringify({ text: line, pace }),
+        });
+        if (handleAuthRedirect(response.status)) return;
+        if (generation !== speakGeneration) {
+          stopThinkingSound();
+          return;
+        }
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok || !payload.audio) throw new Error('speaker');
+        const binary = atob(payload.audio);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+        if (generation !== speakGeneration) {
+          stopThinkingSound();
+          return;
+        }
+        const ctx = audioContext();
+        buffer = await ctx.decodeAudioData(bytes.buffer);
+        if (generation !== speakGeneration) {
+          stopThinkingSound();
+          return;
+        }
+        cues = Array.isArray(payload.words) && payload.words.length
+          ? payload.words
+          : estimatedWords(line, buffer.duration);
+        if (cacheKey) promoAudioCache.set(cacheKey, { buffer, cues });
       }
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok || !payload.audio) throw new Error('speaker');
-      const binary = atob(payload.audio);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-      if (generation !== speakGeneration) {
-        stopThinkingSound();
-        return;
-      }
+
       const ctx = audioContext();
-      const buffer = await ctx.decodeAudioData(bytes.buffer);
-      if (generation !== speakGeneration) {
-        stopThinkingSound();
-        return;
+      if (ctx.state === 'suspended') {
+        await ctx.resume().catch(() => {});
       }
-      const cues = Array.isArray(payload.words) && payload.words.length
-        ? payload.words
-        : estimatedWords(line, buffer.duration);
       stopThinkingSound();
+
+      if (isPromo && ctx.state === 'suspended') {
+        // Autoplay blocked before first user gesture: show timed speech bubble without hanging.
+        setSpeaking(true);
+        setSpeech('');
+        play('talking');
+        setCaption(captionText);
+        const durationMs = Math.max(6000, Math.round(buffer.duration * 1000));
+        const startedAt = performance.now();
+        await new Promise((resolve) => {
+          const timer = window.setInterval(() => {
+            if (generation !== speakGeneration) {
+              window.clearInterval(timer);
+              resolve();
+              return;
+            }
+            const elapsedSec = (performance.now() - startedAt) / 1000;
+            let count = 0;
+            while (count < cues.length && cues[count].time <= elapsedSec) count += 1;
+            setSpeech(joinSpoken(cues, count) || line);
+            if (performance.now() - startedAt >= durationMs) {
+              window.clearInterval(timer);
+              resolve();
+            }
+          }, 50);
+          stopFollow = () => window.clearInterval(timer);
+        });
+        if (generation !== speakGeneration) return false;
+        setSpeaking(false);
+        setCaption('Resting in the shop');
+        play('idle');
+        completed = true;
+        return true;
+      }
+
       const playback = playKidRobot(ctx, buffer);
       robotSpeech = playback;
       setSpeaking(true);
@@ -876,33 +1212,64 @@ export function setupVoice({ play, setSpeech, setSpeaking, setCaption, onAnswer,
       robotSpeech = null;
       setSpeaking(false);
       setCaption('Resting in the shop');
-      setStatus(promptText(), { notice: false });
+      if (!isPromo) setStatus(promptText(), { notice: false });
       play('idle');
+      completed = true;
     } catch {
       if (generation !== speakGeneration) return;
       robotSpeech = null;
       stopFollow();
       setSpeaking(false);
       setCaption('Resting in the shop');
-      setStatus(imitate ? 'I heard you, but the speaker failed.' : 'I had the answer, but the speaker failed.', { notice: true });
+      if (!isPromo) {
+        setStatus(isBotImitate() ? 'I heard you, but the speaker failed.' : 'I had the answer, but the speaker failed.', { notice: true });
+      }
       stopThinkingSound();
       play('idle');
     } finally {
       if (generation === speakGeneration) {
         voicing = false;
+        promoSpeaking = false;
         syncControls();
         if (autoMode && !busy) {
           resumeAutoIfNeeded();
         }
       }
     }
+    return completed;
   }
+
+  function unlockAudio() {
+    audioContext();
+  }
+  document.addEventListener('pointerdown', unlockAudio, { once: true, passive: true });
+  document.addEventListener('keydown', unlockAudio, { once: true, passive: true });
 
   syncControls();
 
   return {
     isAutoMode() {
       return autoMode;
+    },
+    isBusy() {
+      return listening || busy || (voicing && !promoSpeaking);
+    },
+    stopPromo() {
+      if (!promoSpeaking) return;
+      stopVoice();
+      setSpeaking(false);
+      promoSpeaking = false;
+      voicing = false;
+      syncControls();
+      if (!listening && !busy) {
+        setCaption('Resting in the shop');
+        play('idle');
+      }
+    },
+    async sayPromo(text) {
+      const line = String(text || '').trim();
+      if (!line || busy || listening || voicing) return false;
+      return speak(line, { caption: 'Answering', promo: true });
     },
     replay(answer) {
       const line = String(answer || '').trim();

@@ -35,8 +35,10 @@
       </button>
       <div id="history-panel" class="history-panel" hidden>
         <div class="history-tabs" role="tablist" aria-label="History">
-          <button id="history-tab-answers" type="button" role="tab" aria-selected="true" aria-controls="history-list">Answers</button>
-          <button id="history-tab-imitations" type="button" role="tab" aria-selected="false" aria-controls="history-list">Imitations</button>
+          <button id="history-tab-answers" type="button" role="tab" aria-selected="true"
+            aria-controls="history-list">Answers</button>
+          <button id="history-tab-imitations" type="button" role="tab" aria-selected="false"
+            aria-controls="history-list">Imitations</button>
         </div>
         <p id="history-empty">No answers yet. A printing answer is kept here so XENO can say it again.</p>
         <ul id="history-list"></ul>
@@ -51,6 +53,13 @@
     </button>
   </div>
   <p id="bubble" hidden></p>
+
+  <aside id="promo-qr" class="promo-qr" aria-label="Download GRIDGO app" hidden>
+    <button id="promo-qr-close" type="button" aria-label="Close QR popup">&times;</button>
+    <img src="/play-store-qr.jpg" alt="QR code to download GRIDGO on Google Play" />
+    <p class="promo-qr-title">Download GRIDGO</p>
+    <p class="promo-qr-sub">Scan the QR code on Google Play</p>
+  </aside>
 
   <div class="controls">
     <div id="voice-pill" class="voice-pill" hidden>
@@ -90,8 +99,11 @@
               <span id="imitate-badge" class="sub-badge">Off</span>
             </summary>
             <div class="sub-body imitate-body">
-              <p>Repeat what you say in English, Tagalog, Cebuano, or Bisaya.</p>
-              <button id="imitate" type="button" aria-pressed="false">Turn on Imitation</button>
+              <p>Repeat with your mic voice (high-pitched, free) or XENO's bot voice.</p>
+              <div class="imitate-actions">
+                <button id="imitate-mic" type="button" aria-pressed="false">Mic Voice</button>
+                <button id="imitate" type="button" aria-pressed="false">Bot Voice</button>
+              </div>
             </div>
           </details>
 
@@ -100,8 +112,21 @@
               <span>Get app</span>
             </summary>
             <div class="sub-body store">
-              <img src="/play-store-qr.png" alt="QR code to download GRIDGO on Google Play" />
+              <img src="/play-store-qr.jpg" alt="QR code to download GRIDGO on Google Play" />
               <p>Scan to download on Google Play</p>
+            </div>
+          </details>
+
+          <details class="sub-menu" id="costume-menu">
+            <summary>
+              <span>Costumes</span>
+              <span id="costume-label" class="sub-badge">Default</span>
+            </summary>
+            <div class="sub-body costume-dock" role="toolbar" aria-label="Costumes">
+              <button type="button" data-costume="default" aria-pressed="true">Default</button>
+              <button type="button" data-costume="fun-run" aria-pressed="false">Fun Run</button>
+              <button type="button" data-costume="cloaked" aria-pressed="false">Cloaked</button>
+              <button type="button" data-costume="santa" aria-pressed="false">Santa</button>
             </div>
           </details>
 

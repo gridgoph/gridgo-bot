@@ -291,7 +291,7 @@ h1 {
   max-width: var(--bubble-width);
   font-size: var(--bubble-size);
   overflow: hidden;
-  max-height: calc(1.35em * 2 + 19px);
+  max-height: calc(1.35em * 3 + 22px);
 }
 
 #bubble-measure {
@@ -300,9 +300,11 @@ h1 {
   top: 0;
   visibility: hidden;
   pointer-events: none;
-  width: var(--bubble-width);
+  max-width: var(--bubble-width);
+  width: max-content;
   margin: 0;
   padding: 8px 12px;
+  border: 1.5px solid transparent;
   font-weight: 600;
   font-size: var(--bubble-size);
   line-height: 1.35;
@@ -311,6 +313,88 @@ h1 {
 
 #bubble[hidden] {
   display: none;
+}
+
+.promo-qr {
+  position: fixed;
+  z-index: 4;
+  right: var(--edge);
+  bottom: calc(var(--edge) + 92px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: min(210px, calc(100vw - 32px));
+  padding: 16px 14px 12px;
+  border-radius: 20px;
+  background: rgba(255, 253, 248, 0.96);
+  border: 1.5px solid #ffc400;
+  box-shadow: 0 16px 44px rgba(70, 50, 10, 0.16);
+  backdrop-filter: blur(16px);
+  animation: promo-pop 0.24s ease-out;
+}
+
+.promo-qr[hidden] {
+  display: none;
+}
+
+@keyframes promo-pop {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+    scale: 0.96;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+}
+
+#promo-qr-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(28, 22, 14, 0.08);
+  color: #1c160e;
+  font: 600 16px/1 Outfit, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+#promo-qr-close:hover {
+  background: rgba(28, 22, 14, 0.14);
+}
+
+.promo-qr img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.promo-qr-title {
+  margin: 2px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #1c160e;
+  text-align: center;
+}
+
+.promo-qr-sub {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: #5c5042;
+  text-align: center;
 }
 
 .controls {
@@ -572,23 +656,32 @@ h1 {
   color: #5c5042;
 }
 
-#imitate {
+.imitate-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+#imitate,
+#imitate-mic {
   width: 100%;
   border: 0;
   border-radius: 999px;
-  padding: 10px 14px;
+  padding: 10px 12px;
   background: rgba(28, 22, 14, 0.08);
   color: #1c160e;
   font: 600 13px/1 Outfit, "Segoe UI", sans-serif;
   cursor: pointer;
 }
 
-#imitate[aria-pressed='true'] {
+#imitate[aria-pressed='true'],
+#imitate-mic[aria-pressed='true'] {
   background: #ffc400;
   color: #1c1404;
 }
 
-#imitate:disabled {
+#imitate:disabled,
+#imitate-mic:disabled {
   opacity: 0.45;
   cursor: default;
 }
@@ -617,13 +710,15 @@ h1 {
   color: #3a3228;
 }
 
-.dock {
+.dock,
+.costume-dock {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 4px;
 }
 
-.dock button {
+.dock button,
+.costume-dock button {
   border: 0;
   background: transparent;
   color: #3a3228;
@@ -634,11 +729,13 @@ h1 {
   cursor: pointer;
 }
 
-.dock button:hover {
+.dock button:hover,
+.costume-dock button:hover {
   background: rgba(28, 22, 14, 0.05);
 }
 
-.dock button[aria-pressed='true'] {
+.dock button[aria-pressed='true'],
+.costume-dock button[aria-pressed='true'] {
   background: #ffc400;
   color: #1c1404;
 }
@@ -710,11 +807,13 @@ h1 {
 }
 
 .dock button:focus-visible,
+.costume-dock button:focus-visible,
 .mode-toggle button:focus-visible,
 .ask-circle:focus-visible,
 #more-menu > summary:focus-visible,
 .sub-menu > summary:focus-visible,
 #imitate:focus-visible,
+#imitate-mic:focus-visible,
 .voice-actions button:focus-visible,
 #download:focus-visible,
 #history:focus-visible,
@@ -776,6 +875,14 @@ h1 {
     right: auto;
     transform: translateX(-50%);
     width: min(320px, calc(100vw - 32px));
+  }
+
+  .promo-qr {
+    left: 50%;
+    right: auto;
+    bottom: calc(var(--edge) + 84px);
+    transform: translateX(-50%);
+    width: min(200px, calc(100vw - 40px));
   }
 
   .voice-pill {
@@ -871,9 +978,11 @@ h1 {
 
   .sub-menu > summary,
   .dock button,
+  .costume-dock button,
   .voice-actions button,
   #voice-status,
   #imitate,
+  #imitate-mic,
   .imitate-body p,
   .store p {
     font-size: 20px;
@@ -885,6 +994,25 @@ h1 {
 
   .store img {
     width: min(280px, 100%);
+  }
+
+  .promo-qr {
+    width: min(340px, calc(100vw - 64px));
+    padding: 22px 20px 18px;
+  }
+
+  .promo-qr-title {
+    font-size: 22px;
+  }
+
+  .promo-qr-sub {
+    font-size: 18px;
+  }
+
+  #promo-qr-close {
+    width: 38px;
+    height: 38px;
+    font-size: 24px;
   }
 
   .hint {
